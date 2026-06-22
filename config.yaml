@@ -1,0 +1,105 @@
+ollama:
+  base_url: "http://localhost:11434"
+  embedding_model: "bge-m3:latest"
+  request_timeout: 120
+
+models:
+  manager_agent:             llama3.1:8b
+  data_validation_agent:     llama3.1:8b
+  dataset_profiling_agent:   llama3.1:8b
+  eda_agent:                 llama3.1:8b
+  feature_engineering_agent: llama3.1:8b
+  leakage_detection_agent:   deepseek-r1:14b
+  experimentation_agent:     llama3.1:8b
+  evaluation_agent:          llama3.1:8b
+  reviewer_agent:            deepseek-r1:14b
+  architect_agent:           llama3.1:8b
+  rca_agent:                 llama3.1:8b
+  learning_agent:            llama3.1:8b
+  self_evaluation_agent:     llama3.1:8b
+
+paths:
+  data_dir:          "data"
+  artifacts_dir:     "artifacts"
+  plots_dir:         "artifacts/plots"
+  reports_dir:       "artifacts/reports"
+  models_dir:        "artifacts/models"
+  preprocessing_dir: "artifacts/preprocessing"
+  templates_dir:     "artifacts/templates"
+  db_path:           "artifacts/adst.db"
+  chroma_dir:        "artifacts/chroma"
+  mlflow_uri:        "artifacts/mlflow"
+
+workflow:
+  phases:
+    - planning
+    - execution
+    - reflection
+    - learning
+  human_approval_mode: false
+  approval_gates:
+    - post_leakage
+    - post_evaluation
+    - post_review
+  determinism_first: true
+
+experimentation:
+  cv_folds: 3
+  test_size: 0.2
+  random_state: 42
+  n_trials: 5
+  early_stopping_rounds: 50
+  classification_candidates:
+    - xgboost
+  regression_candidates:
+    - xgboost_regressor
+
+leakage:
+  rule_based:
+    enabled: true
+    id_pattern_cols: ["id", "_id", "index", "key", "uuid", "guid"]
+    datetime_pattern_cols: ["date", "time", "timestamp", "_at", "_dt"]
+    target_correlation_threshold: 0.95
+    near_zero_variance_threshold: 0.01
+  statistical:
+    enabled: true
+    mutual_info_threshold: 0.85
+    permutation_importance_threshold: 0.90
+    auc_threshold: 0.98
+  llm_reasoning:
+    enabled: true
+    only_on_flagged: true
+
+memory:
+  episodic_collection:  "adst_episodes"
+  semantic_collection:  "adst_knowledge"
+  top_k_retrieval: 5
+  fingerprint_weight: 0.6
+  min_experience_score: 0.3
+
+experience_scoring:
+  task_completion:   0.25
+  best_model_metric: 0.30
+  leakage_clean:     0.20
+  reviewer_accept:   0.15
+  latency_penalty:  -0.10
+
+evaluation:
+  underperformance_threshold:
+    classification_f1: 0.55
+    regression_r2: 0.40
+  rca_enabled: true
+
+observability:
+  langsmith:
+    enabled: false
+    project: "adst"
+  opentelemetry:
+    enabled: true
+    exporter: "console"
+    otlp_endpoint: "http://localhost:4317"
+    service_name: "adst"
+
+logging:
+  level: "INFO"
+  format: "json"

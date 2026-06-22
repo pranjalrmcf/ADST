@@ -1,0 +1,6 @@
+artifacts/
+data/
+.venv/
+.pytest_cache/
+venv/
+.env.example/

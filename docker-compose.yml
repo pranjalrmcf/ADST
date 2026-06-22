@@ -1,0 +1,121 @@
+version: "3.9"
+
+# ── ADST Docker Compose ─────────────────────────────────────────────────────
+# Two profiles:
+#   default (GPU):  docker compose up
+#   cpu:            docker compose --profile cpu up
+
+services:
+
+  # ── Ollama (GPU) ────────────────────────────────────────────────────────────
+  ollama:
+    image: ollama/ollama:latest
+    container_name: adst-ollama
+    ports:
+      - "11434:11434"
+    volumes:
+      - ollama_data:/root/.ollama
+    environment:
+      - OLLAMA_KEEP_ALIVE=24h
+      - OLLAMA_MAX_LOADED_MODELS=2
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 60s
+
+  # ── Ollama (CPU fallback) ───────────────────────────────────────────────────
+  ollama-cpu:
+    image: ollama/ollama:latest
+    container_name: adst-ollama-cpu
+    profiles: ["cpu"]
+    ports:
+      - "11434:11434"
+    volumes:
+      - ollama_data:/root/.ollama
+    environment:
+      - OLLAMA_KEEP_ALIVE=24h
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 120s
+
+  # ── ADST application ────────────────────────────────────────────────────────
+  adst:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: adst-app
+    ports:
+      - "8501:8501"    # Streamlit UI
+      - "5000:5000"    # MLflow UI (optional)
+    volumes:
+      - ./data:/app/data
+      - ./artifacts:/app/artifacts
+      - ./config.yaml:/app/config.yaml:ro
+      - ./logs:/app/logs
+    environment:
+      - OLLAMA_BASE_URL=http://ollama:11434
+      - LANGCHAIN_TRACING_V2=${LANGCHAIN_TRACING_V2:-false}
+      - LANGCHAIN_API_KEY=${LANGCHAIN_API_KEY:-}
+      - LANGCHAIN_PROJECT=${LANGCHAIN_PROJECT:-adst}
+      - OTEL_EXPORTER=${OTEL_EXPORTER:-console}
+      - LOG_LEVEL=${LOG_LEVEL:-INFO}
+    depends_on:
+      ollama:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8501/_stcore/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+    restart: unless-stopped
+
+  # ── MLflow tracking UI (optional) ───────────────────────────────────────────
+  mlflow:
+    image: python:3.11-slim
+    container_name: adst-mlflow
+    ports:
+      - "5001:5001"
+    volumes:
+      - ./artifacts/mlflow:/mlflow
+    command: >
+      sh -c "pip install mlflow --quiet &&
+             mlflow ui --host 0.0.0.0 --port 5001
+             --backend-store-uri file:///mlflow"
+    profiles: ["mlflow"]
+
+  # ── Model pull helper (runs once) ───────────────────────────────────────────
+  model-init:
+    image: ollama/ollama:latest
+    container_name: adst-model-init
+    volumes:
+      - ollama_data:/root/.ollama
+    environment:
+      - OLLAMA_HOST=http://ollama:11434
+    entrypoint: >
+      sh -c "sleep 30 &&
+             ollama pull qwen3:8b &&
+             ollama pull qwen3:14b &&
+             ollama pull deepseek-r1:14b &&
+             ollama pull nomic-embed-text &&
+             echo 'All models pulled successfully.'"
+    depends_on:
+      ollama:
+        condition: service_healthy
+    restart: "no"
+
+volumes:
+  ollama_data:
+    name: adst-ollama-data
